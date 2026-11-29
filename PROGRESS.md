@@ -213,9 +213,9 @@ Three reasons, in order of weight:
 
 ## Completed Features
 
-### VERIFICATION STATUS — one item pending (as of 11/29/2026)
+### VERIFICATION STATUS — two items pending (as of 11/29/2026)
 
-**Every commit of the 2026-10-15 → 2026-10-19 arc is VERIFIED on production by Lucas (10/19/2026).** That includes the final CC seam line: 5px, `var(--cc-seam)` `#957a55`, in `db4f327`. ⚠️ **Pending as of 11/29/2026: commit `481f47f`** — the CC Next-Event-sort fallback and the dated-green CC theme. See that entry under Completed Features for what to check.
+**Every commit of the 2026-10-15 → 2026-10-19 arc is VERIFIED on production by Lucas (10/19/2026).** That includes the final CC seam line: 5px, `var(--cc-seam)` `#957a55`, in `db4f327`. ⚠️ **Pending as of 11/29/2026: commits `481f47f` and `a5ae091`** — the CC Next-Event-sort fallback, the dated-green CC theme, and dateless-CC placement in both sections. See those entries under Completed Features for what to check.
 
 **All four open questions raised on 10/15 are resolved:**
 1. Tapping the Personal Notes / Mailing Address bar keeps collapsing/expanding it; the editor opens from the "edit" link.
@@ -273,6 +273,24 @@ Net effect: there is still no separate CC group in Next Event mode — CC files 
 1. **Active list, "Sorting by: Next Event."** A waiting CC file with only `cc_estimated_first_date` set should now sit on the timeline at that date instead of in the alphabetical no-event group at the bottom. A CC file with its own next-event date should sort on that, unchanged from before.
 2. **Color.** Give a CC file a next-event date (Levi Sharpe's real CC file is the obvious one to use) and confirm the client-list row, the client-file header (including the "Criminal Court" tag text), and the Next Event block + seam all turn the faded dark green rather than the bronze. Then clear that date (or use a CC file that never had one) and confirm it's back to bronze.
 3. **Whether a past date should fall back to bronze** — see the limitation noted above. Left as entered, by design, pending your call.
+
+### Dateless CC Files Sink to the Bottom of Their Own Group, Both Sections (2026-11-29, commit `a5ae091`)
+
+Follow-up to the entry above, sorting only — **no schema change, no Dexie change, no color change.** Scope: a CC file (`is_cc_file = true`) with NO date at all — no `next_events` event date, and no (or unparseable) `cc_estimated_first_date`. `isUndatedCc(client)` in [`ClientList.jsx`](src/pages/ClientList.jsx) is the one definition both sections share: `client.is_cc_file === true && nextEventTimestamp(client) == null` — reusing the same `nextEventTimestamp` the previous entry's fallback lives in, so "has no date" can't drift between the two call sites.
+
+**Before this entry, in both sections:**
+- **Active, "Sorting by: Next Event":** a dateless CC file landed in the same null-timestamp bucket as every ordinary no-event GS client and sorted alphabetically **among all of them together** — there was no sub-grouping, so a dateless CC file could land ahead of, behind, or between GS no-event clients depending only on last name.
+- **Closed:** `sortClosed()` had no concept of "dateless CC" at all. A dateless CC file sorted into its indigent-colour tier purely on `last_modified_at`, exactly like any other client in that tier — a dateless CC file touched recently could easily outrank a dated/normal client in the same tier that hadn't been touched in weeks.
+
+**After:**
+1. **Active, "Sorting by: Next Event."** `sortActive()`'s null-timestamp branch now checks `isUndatedCc` on both sides before falling back to alphabetical: a dateless CC file sorts behind every other no-event client, and alphabetically among themselves. Everything above the null bucket — every dated event, and the CC `cc_estimated_first_date` fallback from the entry above — is untouched, and so is Name mode (`sortActive` returns before this branch ever runs when `mode !== 'event'`).
+2. **Closed.** `sortKeyFor()` now carries a third field, `undatedCc: isUndatedCc(client)`, alongside the existing `tier` and `modified`. `sortClosed()` compares `tier` first (unchanged), then `undatedCc` (false before true), and only then falls into the existing `modified` DESC / name tiebreak — so a dateless CC file sinks to the bottom of **its own** tier specifically, never crossing into another tier, and the existing tiebreaks still govern once two clients share both tier and undated-ness. `closedTier()`, `normalizeIndigent()`, the tier map, and `useFrozenClosedOrder`'s per-mount freeze are all byte-for-byte unchanged — `sortKeyFor` is what gets frozen, so the frozen snapshot now carries `undatedCc` too, the same way it already carried `tier` and `modified`.
+
+**Verification:** `npm run build` clean (only the pre-existing >500 kB chunk notice). `npx eslint .` at **19 errors** — unchanged. Both comparators were exercised against the shipped logic directly (not a transcribed copy): the Active case with a mixed pool of a dated event, a CC estimated-date fallback, two ordinary no-event GS clients, and three dateless-CC shapes (no `next_events` row at all, an empty array, and a row present but holding a blank date) produced exactly the order specified; the Closed case put a dateless CC file with a NEWER `last_modified_at` than a same-tier dated client and confirmed it still sorted below that client, in both a shared tier and across tiers (red still above gold regardless of undated-ness).
+
+**⚠️ Please check on production:**
+1. **Active list, "Sorting by: Next Event."** A dateless CC file (no next event, no estimated date) should sit at the very bottom of the Active list, below every ordinary no-event GS client, alphabetical among any other dateless CC files.
+2. **Closed section.** A dateless CC file should sit at the bottom of its own colour tier — recolour its indigent circle and confirm it moves to the bottom of the NEW tier too (after the next list load — the order is still frozen per mount, unchanged).
 
 ### Session Summary — 2026-10-15 → 2026-10-19
 
