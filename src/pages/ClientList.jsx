@@ -209,17 +209,33 @@ function nextEventTimestamp(client) {
   return null
 }
 
+// A CC file with no date at all: is_cc_file true AND nextEventTimestamp finds
+// nothing — no next-event date of its own, and no (or unparseable)
+// cc_estimated_first_date to fall back to. Shared by the Active no-event
+// sub-group below and the Closed per-tier bottom placement further down.
+function isUndatedCc(client) {
+  return client.is_cc_file === true && nextEventTimestamp(client) == null
+}
+
 // Active section: "name" → alphabetical; "event" → soonest next event first,
-// clients with no next event grouped at the bottom, alphabetical among
-// themselves. CC files mix in on the same timeline as everyone else — see
-// nextEventTimestamp's CC fallback above.
+// then (2026-11-29) a dateless CC file sits BELOW every other no-event
+// client, alphabetical among themselves — it's the one group definitely NOT
+// on the attorney's calendar yet, even informally. CC files mix in on the
+// timeline above that exactly like everyone else — see nextEventTimestamp's
+// CC fallback above; this sub-grouping only ever applies within the null
+// bucket.
 function sortActive(clients, mode) {
   const arr = [...clients]
   if (mode !== 'event') return arr.sort(byLastName)
   return arr.sort((a, b) => {
     const ta = nextEventTimestamp(a)
     const tb = nextEventTimestamp(b)
-    if (ta == null && tb == null) return byLastName(a, b)
+    if (ta == null && tb == null) {
+      const ua = isUndatedCc(a)
+      const ub = isUndatedCc(b)
+      if (ua !== ub) return ua ? 1 : -1
+      return byLastName(a, b)
+    }
     if (ta == null) return 1
     if (tb == null) return -1
     return ta - tb
@@ -267,9 +283,11 @@ function modifiedTimestamp(client) {
   return Number.isNaN(t) ? null : t
 }
 
-// The two values this section sorts on, for one client.
+// The values this section sorts on, for one client. `undatedCc` (2026-11-29)
+// sinks a dateless CC file — see isUndatedCc above — to the bottom of its OWN
+// colour tier; the tier itself still comes first; see sortClosed.
 function sortKeyFor(client) {
-  return { tier: closedTier(client), modified: modifiedTimestamp(client) }
+  return { tier: closedTier(client), undatedCc: isUndatedCc(client), modified: modifiedTimestamp(client) }
 }
 
 // Snapshot every closed client's sort inputs, keyed by id. Taken once per mount
@@ -335,8 +353,15 @@ function sortClosed(clients, frozen) {
     const kb = keyFor(b)
     if (ka.tier !== kb.tier) return ka.tier - kb.tier
 
-    // Within a tier: most recently modified first, un-stamped clients at the
-    // bottom of that tier and alphabetical among themselves.
+    // A dateless CC file sinks to the bottom of ITS tier (2026-11-29) — the
+    // tier comparison above still runs first, so a red undated CC file still
+    // sits above every orange/green/purple/gold client. Below this point both
+    // sides share the same tier and the same undatedCc-ness.
+    if (ka.undatedCc !== kb.undatedCc) return ka.undatedCc ? 1 : -1
+
+    // Within a tier (or its undated-CC bottom group): most recently modified
+    // first, un-stamped clients at the bottom and alphabetical among
+    // themselves.
     const ma = ka.modified
     const mb = kb.modified
     if (ma == null && mb == null) return byName(a, b)
