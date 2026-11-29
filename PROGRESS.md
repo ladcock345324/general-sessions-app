@@ -213,9 +213,9 @@ Three reasons, in order of weight:
 
 ## Completed Features
 
-### ✅ VERIFICATION STATUS (as of 10/19/2026) — nothing pending
+### VERIFICATION STATUS — one item pending (as of 11/29/2026)
 
-**Every commit of the 2026-10-15 → 2026-10-19 arc is VERIFIED on production by Lucas (10/19/2026).** That includes the final CC seam line: 5px, `var(--cc-seam)` `#957a55`, in `db4f327`. **There is no pending verification.**
+**Every commit of the 2026-10-15 → 2026-10-19 arc is VERIFIED on production by Lucas (10/19/2026).** That includes the final CC seam line: 5px, `var(--cc-seam)` `#957a55`, in `db4f327`. ⚠️ **Pending as of 11/29/2026: commit `481f47f`** — the CC Next-Event-sort fallback and the dated-green CC theme. See that entry under Completed Features for what to check.
 
 **All four open questions raised on 10/15 are resolved:**
 1. Tapping the Personal Notes / Mailing Address bar keeps collapsing/expanding it; the editor opens from the "edit" link.
@@ -226,6 +226,53 @@ Three reasons, in order of weight:
 Standing notes that outlive the arc:
 - ⚠️ **Levi Sharpe's CC file is REAL client data, not a test** (first CC date 10/22/2026, CC case number `2026-I-760`). Do not delete or "clean it up".
 - ⚠️ When testing Replace Affidavit on real cases, **re-upload the same correct PDF, never a different file.**
+
+### CC Files Mix Into the Next-Event Sort by Date + Turn Green Once Dated (2026-11-29, commit `481f47f`)
+
+Two changes to CC files (`is_cc_file = true`). **No schema change, no Dexie change, no stored data changed.** ⚠️ **Not yet verified on production** — see the request at the end of this entry.
+
+#### 1. Sorting — Active section, "Sorting by: Next Event"
+
+**Before:** `nextEventTimestamp()` in [`ClientList.jsx`](src/pages/ClientList.jsx) read only `client.next_events[0]`. A CC file with a next-event row sorted on it exactly like a GS file — there was never a separate CC group — but a *waiting* CC file (no next-event row, which is the common case while a CC case is still ripening) had no fallback at all, so it fell into the bottom "no event" group and sorted alphabetically there, ignoring `cc_estimated_first_date` entirely.
+
+**After:** `nextEventTimestamp()` now falls back to `cc_estimated_first_date` (parsed with `parseMdy()` from `src/ccFile.js`, treated as the start of that day — the same convention a dateless next event already used) **only when the client is a CC file and has no next-event date of its own.** A CC file with neither still falls to the bottom with every other no-event client, alphabetically. **GS files are byte-for-byte unaffected** — they have no `cc_estimated_first_date` to fall back to, so the added branch never executes for them. Name mode and `sortClosed()` were not touched.
+
+Net effect: there is still no separate CC group in Next Event mode — CC files always mixed in by date when they had one — but a *waiting* CC file with an estimated first date now takes its place on the timeline by that estimate instead of being dumped in the alphabetical no-event tail.
+
+#### 2. Color — green once a next-event date is entered
+
+**New CSS variables, commented, in the existing `--cc-*` block in `src/App.css`:**
+
+| Variable | Value | Use |
+|---|---|---|
+| `--cc-row-bg-dated` | `#26352a` | faded dark green — same role as `--cc-row-bg` |
+| `--cc-accent-dated` | `#8fae7a` | text that was `--cc-accent`, where it sits on the green |
+| `--cc-seam-dated` | `#7e9a6c` | same role as `--cc-seam` — a hair darker than `--cc-accent-dated`, as `--cc-seam` is to `--cc-accent` |
+
+**Trigger:** a CC file whose `next_events` row has a real `event_date` (not null/blank) — i.e. a date Lucas entered, not `cc_estimated_first_date`, which is a different, GS-side estimate. A CC file with a next-event row but no date, or no row at all, stays bronze.
+
+**Applied everywhere the bronze showed for that file**, each as a standalone class swapped in for the bronze one (never alongside it):
+- Client list row — `ClientRow.jsx`'s `.rowCc` → `.rowCcDated` (`ClientRow.module.css`).
+- Client-file header — `.clientHeaderCc` → `.clientHeaderCcDated`, and the "Criminal Court" tag's `.ccLabel` gains `.ccLabelDated` (color only) alongside it.
+- Next Event block — `.nextEventCc` → `.nextEventCcDated` (now takes a `ccDated` prop, computed by the caller from the same `event` it already receives).
+- The seam between header and Next Event — `.nextEventWrapperCc` → `.nextEventWrapperCcDated` (same 5px/3px split, `--cc-seam-dated` / `--cc-row-bg-dated` in place of `--cc-seam` / `--cc-row-bg`).
+
+(all in `ClientFile.module.css` / `ClientFile.jsx`, mirroring the `*Cc` / `*CcDated` pairing above)
+
+**Contrast, checked rather than assumed** (WCAG relative-luminance formula, verified by script):
+- `--cc-accent` (`#a68a62`) on `--cc-row-bg` (bronze): **4.15:1** — the existing baseline.
+- `--cc-accent` on `--cc-row-bg-dated` (green): **3.96:1** — close to the bronze figure but a hair down, and this is the ONLY `--cc-accent` text that sits on a background this change touches (the "Criminal Court" tag; every other `--cc-accent` use is on the waiting panel or its field, neither of which this change reaches, since "dated" requires a next event and "waiting" requires the opposite).
+- **So the tag swaps to `--cc-accent-dated` (`#8fae7a`) once dated, which reaches 4.15:1 → 5.23:1 on the green** — better than the original bronze pairing, not just "still readable."
+- `--cc-seam-dated` (`#7e9a6c`) against `--cc-row-bg-dated`: **4.14:1**, so the line itself stays clearly visible against the green it sits on, matching how `--cc-seam` reads against the bronze.
+
+⚠️ **Known, deliberate limitation, flagged rather than fixed:** a dated CC file stays green even after that event date has passed, for as long as `event_date` remains filled in. (Once the hearing happens the file typically gets a new next event, a CC case number, or gets closed — any of which either keeps it dated-green on the new date or removes it from this question entirely — but nothing here checks the date against "today.") Revisit if a past-but-unresolved date should fall back to bronze instead.
+
+**Verification:** `npm run build` clean (only the pre-existing >500 kB chunk notice). `npx eslint .` at **19 errors** — unchanged, the same 19 documented since the 2026-10-15 arc. The sort fallback was exercised against six shapes (GS with event, GS with none, CC with its own event — ignoring the estimate, CC with only an estimate, CC with neither, and a CC `next_events` row present but holding a blank date) and each landed exactly as specified above. The two contrast figures for the green pairing were computed from the shipped hex values via the WCAG relative-luminance formula, not estimated.
+
+**⚠️ Please check on production:**
+1. **Active list, "Sorting by: Next Event."** A waiting CC file with only `cc_estimated_first_date` set should now sit on the timeline at that date instead of in the alphabetical no-event group at the bottom. A CC file with its own next-event date should sort on that, unchanged from before.
+2. **Color.** Give a CC file a next-event date (Levi Sharpe's real CC file is the obvious one to use) and confirm the client-list row, the client-file header (including the "Criminal Court" tag text), and the Next Event block + seam all turn the faded dark green rather than the bronze. Then clear that date (or use a CC file that never had one) and confirm it's back to bronze.
+3. **Whether a past date should fall back to bronze** — see the limitation noted above. Left as entered, by design, pending your call.
 
 ### Session Summary — 2026-10-15 → 2026-10-19
 
