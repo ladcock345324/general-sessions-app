@@ -4,7 +4,7 @@ import { supabase } from '../supabaseClient'
 import { useClients } from '../hooks/useClients'
 import { useSyncStatus } from '../SyncContext'
 import { normalizeIndigent } from '../indigentStatus'
-import { ccWaitingInfo, caseSortNumber, caseNumericKey } from '../ccFile'
+import { ccWaitingInfo, caseSortNumber, caseNumericKey, parseMdy } from '../ccFile'
 import { shouldPersistScroll } from '../scrollRestore'
 import { holdScrollAt, isScrollHoldActive } from '../scrollHold'
 import ClientRow from '../components/ClientRow'
@@ -191,12 +191,28 @@ function eventTimestamp(ev) {
   return new Date(year, month, day, hours, minutes).getTime()
 }
 
+// CC files (clients.is_cc_file) mix in with every other client by date in
+// "Sorting by: Next Event" mode (2026-11-29) — no separate group, no label.
+// A CC file's own next_events row wins if it has one; otherwise its
+// cc_estimated_first_date stands in, treated as the start of that day (the
+// same convention eventTimestamp already applies to a dateless next event).
+// A CC file with neither falls through to null, same as any other client with
+// no next event. GS files are unaffected — they have no cc_estimated_first_date
+// to fall back to.
 function nextEventTimestamp(client) {
-  return eventTimestamp(client.next_events && client.next_events[0])
+  const t = eventTimestamp(client.next_events && client.next_events[0])
+  if (t != null) return t
+  if (client.is_cc_file === true) {
+    const est = parseMdy(client.cc_estimated_first_date)
+    if (est) return est.getTime()
+  }
+  return null
 }
 
 // Active section: "name" → alphabetical; "event" → soonest next event first,
-// clients with no next event grouped at the bottom, alphabetical among themselves.
+// clients with no next event grouped at the bottom, alphabetical among
+// themselves. CC files mix in on the same timeline as everyone else — see
+// nextEventTimestamp's CC fallback above.
 function sortActive(clients, mode) {
   const arr = [...clients]
   if (mode !== 'event') return arr.sort(byLastName)

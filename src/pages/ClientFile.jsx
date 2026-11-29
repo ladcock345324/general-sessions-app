@@ -142,9 +142,11 @@ function bondReleaseText(bondAmount, releaseStatus) {
 // (.nextEventCc → var(--cc-row-bg)) instead of the blue. Otherwise identical —
 // with no next event it is the same full block every file gets ("No upcoming
 // event" + "+ Add"). The slim one-line bar CC files briefly had was removed
-// 2026-10-19 by request.
-function NextEventBlock({ event, onEdit, isCcFile = false }) {
-  const ccClass = isCcFile ? ` ${styles.nextEventCc}` : ''
+// 2026-10-19 by request. `ccDated` (2026-11-29, computed by the caller from
+// this same event) swaps that bronze for the faded dark green once the event
+// has a date — see .nextEventCcDated.
+function NextEventBlock({ event, onEdit, isCcFile = false, ccDated = false }) {
+  const ccClass = isCcFile ? ` ${ccDated ? styles.nextEventCcDated : styles.nextEventCc}` : ''
   return (
     <div className={`${styles.nextEvent}${ccClass}`}>
       <div className={styles.nextEventTopRow}>
@@ -2973,6 +2975,11 @@ function ClientFilePage() {
   // the GS number they came from. See src/ccFile.js.
   const isCcFile = client.is_cc_file === true
   const ccCaseNumber = isCcFile ? (client.cc_case_number?.trim() || null) : null
+  // A CC file with a next-event DATE Lucas entered (next_events.event_date
+  // set) takes the faded dark green in place of the bronze, everywhere the
+  // bronze shows (2026-11-29) — see the *Dated CSS classes / --cc-*-dated
+  // vars. A next_events row with no date, or no row at all, stays bronze.
+  const ccDated = isCcFile && !!String(nextEvent?.event_date ?? '').trim()
   // Non-null only while the CC file is waiting: no CC number and no next event.
   const ccWaiting = ccWaitingInfo(client, !!nextEvent)
 
@@ -2996,7 +3003,7 @@ function ClientFilePage() {
           (.clientHeaderCc, 2026-10-19). The back/edit row keeps its own
           background, so only the name / OCA / bond / mini-list / badge row
           changes. GS files are untouched. */}
-      <div className={`${styles.clientHeader}${isCcFile ? ` ${styles.clientHeaderCc}` : ''}`}>
+      <div className={`${styles.clientHeader}${isCcFile ? ` ${ccDated ? styles.clientHeaderCcDated : styles.clientHeaderCc}` : ''}`}>
         <header className={styles.header}>
           <button className={styles.back} onClick={() => navigate('/')}>‹ Back</button>
           <button className={styles.editBtn} onClick={() => navigate(`/client/${id}/edit`)}>Edit</button>
@@ -3007,7 +3014,7 @@ function ClientFilePage() {
               <h1 className={styles.name}>{nameCore}</h1>
               <IndigentCircle clientId={id} status={client.indigent_status} />
             </div>
-            {isCcFile && <div className={styles.ccLabel}>Criminal Court</div>}
+            {isCcFile && <div className={`${styles.ccLabel}${ccDated ? ` ${styles.ccLabelDated}` : ''}`}>Criminal Court</div>}
             {client.oca && (
               <div style={{ color: '#9faab8', fontSize: '0.85em', marginTop: 2 }}>{client.oca}</div>
             )}
@@ -3079,12 +3086,13 @@ function ClientFilePage() {
 
       {/* ── Next Event ── (with the CC waiting panel directly above it while a
           CC file has neither a CC case number nor a next event) */}
-      <div className={`${styles.nextEventWrapper}${isCcFile ? ` ${styles.nextEventWrapperCc}` : ''}`}>
+      <div className={`${styles.nextEventWrapper}${isCcFile ? ` ${ccDated ? styles.nextEventWrapperCcDated : styles.nextEventWrapperCc}` : ''}`}>
         {ccWaiting && <CcWaitingPanel client={client} info={ccWaiting} />}
         {!showEventForm && (
           <NextEventBlock
             event={nextEvent}
             isCcFile={isCcFile}
+            ccDated={ccDated}
             onEdit={() => setShowEventForm(true)}
           />
         )}

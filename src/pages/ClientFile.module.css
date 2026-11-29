@@ -24,6 +24,13 @@
   background: var(--cc-row-bg);
 }
 
+/* A CC file with a next-event DATE entered (2026-11-29) takes the faded dark
+   green instead of the bronze — see --cc-row-bg-dated in src/App.css. Used in
+   place of .clientHeaderCc, never alongside it. */
+.clientHeaderCcDated {
+  background: var(--cc-row-bg-dated);
+}
+
 .stickyNameBar {
   position: sticky;
   top: 0;
@@ -498,6 +505,15 @@
   background: var(--cc-row-bg);
 }
 
+/* A CC file with a next-event DATE entered (2026-11-29) takes the faded dark
+   green instead of the bronze — see --cc-row-bg-dated in src/App.css. Used in
+   place of .nextEventCc, never alongside it. Not paired with its own
+   .nextEventEmpty override: a dated file always has an event, so that text
+   never renders here. */
+.nextEventCcDated {
+  background: var(--cc-row-bg-dated);
+}
+
 /* "No upcoming event" is #3a6ea8, which is only ~2.6:1 on the bronze — so on a
    CC file it takes the CC accent instead (~4:1). */
 .nextEventCc .nextEventEmpty {
@@ -516,6 +532,16 @@
   border-top: 5px solid var(--cc-seam);
   padding-top: 3px;
   background: var(--cc-row-bg);
+}
+
+/* Same seam, dated-green version (2026-11-29) — --cc-seam-dated / --cc-row-bg-dated
+   in place of --cc-seam / --cc-row-bg. Used in place of .nextEventWrapperCc,
+   never alongside it. */
+.nextEventWrapperCcDated {
+  margin-top: 0;
+  border-top: 5px solid var(--cc-seam-dated);
+  padding-top: 3px;
+  background: var(--cc-row-bg-dated);
 }
 
 .nextEventLabel {
@@ -569,6 +595,14 @@
   letter-spacing: 0.09em;
   color: var(--cc-accent);
   margin-top: 2px;
+}
+
+/* On a dated CC file (2026-11-29) the tag sits on --cc-row-bg-dated, not the
+   bronze --cc-row-bg. --cc-accent reads only ~3.96:1 there (was ~4.16:1 on the
+   bronze), so this swaps in --cc-accent-dated instead (~5.2:1). Applied
+   together with .ccLabel, after it, so this color wins. */
+.ccLabelDated {
+  color: var(--cc-accent-dated);
 }
 
 /* "CC Case: 2026-I-760" — under the OCA line, once the number is known. */

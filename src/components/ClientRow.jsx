@@ -126,6 +126,11 @@ export default function ClientRow({ client, relieved = false, onClick, onNavigat
   // gone. See PROGRESS.md.
   const { id, lastName, firstName, gender, oca, custodyStatus, nextHearing, relievedClosed, caseNumbers, indigentStatus, isCcFile, ccCaseNumber, ccWaiting } = client
   const hasCases = caseNumbers && caseNumbers.length > 0
+  // A CC file with a next-event DATE Lucas entered (nextHearing.date, sourced
+  // from a next_events row) gets the faded dark green row in place of the
+  // bronze (2026-11-29) — see .rowCcDated / --cc-row-bg-dated. A CC file
+  // whose next_events row has no date, or that has none at all, stays bronze.
+  const ccDated = isCcFile && !!String(nextHearing?.date ?? '').trim()
 
   let nextSegments = null
   let nextOverdue = false
@@ -144,7 +149,7 @@ export default function ClientRow({ client, relieved = false, onClick, onNavigat
   }
 
   return (
-    <div className={`${styles.row}${isCcFile ? ` ${styles.rowCc}` : ''}`} {...tapHandlers(onClick)} style={onClick ? { cursor: 'pointer', userSelect: 'text' } : undefined}>
+    <div className={`${styles.row}${isCcFile ? ` ${ccDated ? styles.rowCcDated : styles.rowCc}` : ''}`} {...tapHandlers(onClick)} style={onClick ? { cursor: 'pointer', userSelect: 'text' } : undefined}>
       <div className={styles.info}>
         <div className={styles.nameLine}>
           <span className={styles.name}>

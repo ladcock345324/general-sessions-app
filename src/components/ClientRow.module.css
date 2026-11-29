@@ -19,6 +19,13 @@
   background-color: var(--cc-row-bg);
 }
 
+/* A CC file with a next-event DATE entered (2026-11-29) takes the faded dark
+   green instead — see --cc-row-bg-dated in the CC theme block in
+   src/App.css. Used in place of .rowCc, never alongside it. */
+.rowCcDated {
+  background-color: var(--cc-row-bg-dated);
+}
+
 .info {
   display: flex;
   flex-direction: column;
