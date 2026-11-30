@@ -9,11 +9,16 @@
 // — same key the nightly backup uses) so it bypasses RLS: there is no signed-in
 // user in this request. Never exposed to the browser bundle, never logged.
 //
-// Deliberately minimal: only first_name/last_name initials, is_cc_file,
-// relieved_closed, and the one next_events row's event_date/event_time/
-// courtroom are selected. No charge, case number, warrant/booking info,
-// docket free text, judge, or notes ever leaves this endpoint — the link can
-// be seen by anyone who has it.
+// Deliberately minimal: only last_name (plus a first-initial when two same-
+// day clients share it), relieved_closed, and the one next_events row's
+// event_date/event_time/courtroom are selected. No first name, charge, case
+// number, warrant/booking info, docket free text, judge, or notes ever
+// leaves this endpoint — the link can be seen by anyone who has it.
+//
+// Title format: "Lastname, time, courtroom" — e.g. "Anderson, 9, 5C". Time
+// is omitted on an all-day (no stored time) event: "Anderson, 5C". Two
+// clients with the same last name on the same day both get a first initial:
+// "Anderson J., 9, 5C".
 
 import { createClient } from '@supabase/supabase-js'
 import { timingSafeEqual } from 'node:crypto'
@@ -46,7 +51,7 @@ export function parseMDY(text) {
 }
 
 // "9:05 AM" -> { hh: 9, mm: 5 } in 24h, or null if unparseable.
-function parseTime(text) {
+export function parseTime(text) {
   if (!text) return null
   const match = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(text.trim())
   if (!match) return null
@@ -136,22 +141,41 @@ function foldLine(line) {
   return out
 }
 
-function initialsOf(client) {
-  const fi = (client.first_name || '').trim().charAt(0).toUpperCase()
-  const li = (client.last_name || '').trim().charAt(0).toUpperCase()
-  if (!fi && !li) return '?'
-  return `${fi ? fi + '.' : ''}${li ? li + '.' : ''}`.trim()
+function lastNameOf(client) {
+  return (client.last_name || '').trim()
 }
 
-export function buildEvent(client, event) {
+function firstInitialOf(client) {
+  return (client.first_name || '').trim().charAt(0).toUpperCase()
+}
+
+// 24h {hh, mm} -> "9", "9:30", "1", "1:30" — 12-hour, no AM/PM, minutes
+// shown only when non-zero.
+export function formatTime(time) {
+  if (!time) return null
+  const hour12 = time.hh % 12 || 12
+  return time.mm === 0 ? `${hour12}` : `${hour12}:${pad2(time.mm)}`
+}
+
+// "Anderson", "Anderson, 9, 5C", or "Anderson J., 9, 5C" when `showInitial`
+// disambiguates same-day same-last-name clients. Last name only — never the
+// first name, except as the single disambiguating initial.
+export function buildSummary(client, event, showInitial) {
+  const lastName = lastNameOf(client) || '?'
+  const initial = showInitial ? firstInitialOf(client) : ''
+  const namePart = initial ? `${lastName} ${initial}.` : lastName
+
+  const parts = [namePart]
+  const timeText = formatTime(parseTime(event.event_time))
+  if (timeText) parts.push(timeText)
+  const courtroom = (event.courtroom || '').trim()
+  if (courtroom) parts.push(courtroom)
+  return parts.join(', ')
+}
+
+export function buildEvent(client, event, summary) {
   const date = parseMDY(event.event_date)
   if (!date) return null
-
-  const courtLabel = client.is_cc_file ? 'CC' : 'GS'
-  const courtroom = (event.courtroom || '').trim()
-  const summary = courtroom
-    ? `${initialsOf(client)} – ${courtLabel} ${courtroom}`
-    : `${initialsOf(client)} – ${courtLabel}`
 
   const uid = `court-${client.id}@general-sessions-app.vercel.app`
   const dtstamp = formatUtcStamp(new Date())
@@ -197,6 +221,49 @@ export function buildCalendar(events) {
   return [...header, ...body, ...footer].map(foldLine).join('\r\n') + '\r\n'
 }
 
+// Filters rows to open clients within the date window, disambiguates same-
+// day same-last-name clients with a first initial, and builds VEVENTs.
+// Each row's client is `row.clients` (the embedded Supabase join) if
+// present, otherwise the row itself (a flattened test fixture).
+export function buildCalendarEvents(rows, referenceUtcMidnight) {
+  const earliestUtcMidnight = referenceUtcMidnight - LOOKBACK_DAYS * 24 * 60 * 60 * 1000
+
+  const included = []
+  for (const row of rows) {
+    const client = row.clients || row
+    if (!client || client.relieved_closed) continue
+    const date = parseMDY(row.event_date)
+    if (!date) continue
+    const dayUtcMidnight = Date.UTC(date.y, date.m - 1, date.d)
+    if (dayUtcMidnight < earliestUtcMidnight) continue
+    included.push({ client, row, date })
+  }
+
+  const dupKey = (item) => {
+    const lastName = lastNameOf(item.client).toLowerCase()
+    return lastName
+      ? `${item.date.y}-${item.date.m}-${item.date.d}:${lastName}`
+      : `id:${item.client.id}`
+  }
+
+  const counts = new Map()
+  for (const item of included) {
+    const key = dupKey(item)
+    counts.set(key, (counts.get(key) || 0) + 1)
+  }
+
+  const events = []
+  for (const item of included) {
+    const showInitial = (counts.get(dupKey(item)) || 0) > 1
+    const summary = buildSummary(item.client, item.row, showInitial)
+    const built = buildEvent(item.client, item.row, summary)
+    if (built) events.push(built)
+  }
+
+  events.sort((a, b) => a.sortKey - b.sortKey)
+  return events
+}
+
 export default async function handler(req, res) {
   const token = req.query?.token ?? new URL(req.url, 'http://localhost').searchParams.get('token')
 
@@ -218,7 +285,7 @@ export default async function handler(req, res) {
 
   const { data, error } = await supabase
     .from('next_events')
-    .select('event_date, event_time, courtroom, clients!inner(id, first_name, last_name, is_cc_file, relieved_closed)')
+    .select('event_date, event_time, courtroom, clients!inner(id, first_name, last_name, relieved_closed)')
     .eq('clients.relieved_closed', false)
     .not('event_date', 'is', null)
 
@@ -227,22 +294,7 @@ export default async function handler(req, res) {
     return
   }
 
-  const todayUtcMidnight = chicagoTodayUtcMidnight()
-  const earliestUtcMidnight = todayUtcMidnight - LOOKBACK_DAYS * 24 * 60 * 60 * 1000
-
-  const events = []
-  for (const row of data) {
-    const client = row.clients
-    if (!client || client.relieved_closed) continue
-    const date = parseMDY(row.event_date)
-    if (!date) continue
-    const dayUtcMidnight = Date.UTC(date.y, date.m - 1, date.d)
-    if (dayUtcMidnight < earliestUtcMidnight) continue
-    const built = buildEvent(client, row)
-    if (built) events.push(built)
-  }
-
-  events.sort((a, b) => a.sortKey - b.sortKey)
+  const events = buildCalendarEvents(data, chicagoTodayUtcMidnight())
 
   const ics = buildCalendar(events)
 
