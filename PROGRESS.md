@@ -213,9 +213,9 @@ Three reasons, in order of weight:
 
 ## Completed Features
 
-### VERIFICATION STATUS — two items pending (as of 11/29/2026)
+### VERIFICATION STATUS — three items pending (as of 11/29/2026)
 
-**Every commit of the 2026-10-15 → 2026-10-19 arc is VERIFIED on production by Lucas (10/19/2026).** That includes the final CC seam line: 5px, `var(--cc-seam)` `#957a55`, in `db4f327`. ⚠️ **Pending as of 11/29/2026: commits `481f47f` and `a5ae091`** — the CC Next-Event-sort fallback, the dated-green CC theme, and dateless-CC placement in both sections. See those entries under Completed Features for what to check.
+**Every commit of the 2026-10-15 → 2026-10-19 arc is VERIFIED on production by Lucas (10/19/2026).** That includes the final CC seam line: 5px, `var(--cc-seam)` `#957a55`, in `db4f327`. ⚠️ **Pending as of 11/29/2026: commits `481f47f` and `a5ae091`** — the CC Next-Event-sort fallback, the dated-green CC theme, and dateless-CC placement in both sections. See those entries under Completed Features for what to check. ⚠️ **Also pending: `b42cd69`**, the private court-dates calendar feed — verified locally against real data (see that entry) but not yet subscribed-to in Google Calendar by Lucas.
 
 **All four open questions raised on 10/15 are resolved:**
 1. Tapping the Personal Notes / Mailing Address bar keeps collapsing/expanding it; the editor opens from the "edit" link.
@@ -226,6 +226,21 @@ Three reasons, in order of weight:
 Standing notes that outlive the arc:
 - ⚠️ **Levi Sharpe's CC file is REAL client data, not a test** (first CC date 10/22/2026, CC case number `2026-I-760`). Do not delete or "clean it up".
 - ⚠️ When testing Replace Affidavit on real cases, **re-upload the same correct PDF, never a different file.**
+
+### Private Court-Dates Calendar Feed (.ics) (2026-11-29, commit `b42cd69`)
+
+A read-only iCalendar feed of upcoming court dates, for Lucas to subscribe to from Google Calendar ("From URL"). **Code-only — no schema change, no Dexie change, nothing in the React app changed.** ⚠️ **Not yet verified on production** — see "To verify" below; Lucas verifies, Claude Code does not open or sign in to anything to check this (same rule as every other change).
+
+- **Where it lives:** [`api/court-dates.js`](api/court-dates.js) — a Vercel serverless function at `/api/court-dates`. Entirely separate from the Vite app (`src/`); nothing here is bundled into the PWA.
+- **Security:** gated by a `?token=` query param checked against the `COURT_CALENDAR_TOKEN` Vercel env var (constant-time compare). Missing or wrong token → bare 404, no body, so the endpoint's existence isn't revealed. Reads use the service-role key (`SUPABASE_SERVICE_ROLE_KEY` — the same Vercel env var name the nightly backup workflow uses as a GitHub Actions secret, but these are two separate places to set it) to bypass RLS, since there is no signed-in user on this request; that key is never sent to the browser.
+- **What it queries:** `next_events` joined to `clients`, filtered to `clients.relieved_closed = false` (checked both in the query and again in JS as a backstop) and `event_date` within [today − 14 days, forever). `next_events` is one row per client, so each client contributes at most one VEVENT.
+- **What each event contains, and nothing else:** `SUMMARY` is initials (from `first_name`/`last_name`) + `GS` or `CC` (from `is_cc_file`) + the `courtroom` value, e.g. `J.J. – CC 6B` or `C.P. – GS 5C`. No full name, charge, case/warrant/booking number, docket free text, judge, or notes is ever selected or emitted — `courtroom` is the only `next_events` field besides the date/time that leaves the database. `LOCATION` is omitted (no courthouse address is stored anywhere in the schema). Times are treated as `America/Chicago` and converted to UTC with DST handled per-instant (hand-rolled via `Intl.DateTimeFormat`, no new dependency); each event is 1 hour. A row with no `event_time` becomes an all-day event instead.
+- **Stable UID:** `court-<client.id>@general-sessions-app.vercel.app`. Because it's keyed to the client, not the event row, a changed date updates the existing Google Calendar event instead of duplicating it, and a case closing (`relieved_closed` flips true) simply drops its event out of the feed on the next poll.
+- **Format:** VCALENDAR with `X-WR-CALNAME:Court Dates`, `X-WR-TIMEZONE:America/Chicago`, CRLF line endings, 75-octet line folding, RFC 5545 text escaping. `Content-Type: text/calendar; charset=utf-8`, `Cache-Control: no-store` (so Google's periodic re-fetch always hits the DB, not a cache).
+- **Tested locally** (not on production, no browser) against the real `next_events`/`clients` rows via the Supabase MCP connector: confirmed CRLF endings, balanced `BEGIN:VEVENT`/`END:VEVENT`, `X-WR-CALNAME`/`X-WR-TIMEZONE` present, a closed client's row correctly excluded, DST correct in both directions (November 9 AM → `15:00Z`, July 9 AM → `14:00Z`), and no first/last name anywhere in the output.
+- **Env vars (Vercel → Settings → Environment Variables, Production):** `COURT_CALENDAR_TOKEN` (the feed's secret, 48 random hex chars) and `SUPABASE_SERVICE_ROLE_KEY` (from Supabase → Settings → API — reveal the `service_role` key there; it is NOT retrievable from the GitHub Actions secret already set for backups, since GitHub secrets are write-only once saved).
+- **To rotate the token** if the link ever leaks: generate a new random 32+ character value, update `COURT_CALENDAR_TOKEN` in Vercel (Production), redeploy, then re-subscribe in Google Calendar with the new URL — the old link stops working immediately (it's checked on every request, nothing is cached server-side).
+- **To verify:** Lucas subscribes in Google Calendar ("Other calendars" → "From URL") with the private feed URL, confirms the events show initials + courtroom only (no names), and confirms a closed client's date does not appear.
 
 ### CC Files Mix Into the Next-Event Sort by Date + Turn Green Once Dated (2026-11-29, commit `481f47f`)
 
