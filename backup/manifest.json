@@ -1,0 +1,18 @@
+{
+  "generatedAt": "2026-12-19T13:49:52.005Z",
+  "supabaseUrl": "https://afhzkqjrciyoeizrpaxt.supabase.co",
+  "tables": {
+    "clients": 107,
+    "incidents": 140,
+    "cases": 250,
+    "hours": 2087,
+    "next_events": 23,
+    "personal_notes": 73,
+    "mailing_addresses": 45,
+    "courtroom_documents": 6
+  },
+  "storage": {
+    "fileCount": 335,
+    "totalBytes": 123674241
+  }
+}
